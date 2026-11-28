@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class ToastTpaConfig {
     public static final int MAX_FRIENDS = 20;
@@ -18,12 +20,14 @@ public final class ToastTpaConfig {
             .resolve("toasttpa-friends.txt");
 
     private static final List<String> FRIENDS = new ArrayList<>();
+    private static final Set<String> FAVORITES = new LinkedHashSet<>();
     private static String selectedFriend = "";
 
     private ToastTpaConfig() {}
 
     public static void load() {
         FRIENDS.clear();
+        FAVORITES.clear();
         selectedFriend = "";
 
         if (!Files.exists(CONFIG_FILE)) return;
@@ -39,6 +43,9 @@ public final class ToastTpaConfig {
                             && FRIENDS.size() < MAX_FRIENDS) {
                         FRIENDS.add(candidate);
                     }
+                } else if (line.startsWith("favorite=")) {
+                    String candidate = line.substring("favorite=".length()).trim();
+                    if (isValidPlayerName(candidate)) FAVORITES.add(candidate.toLowerCase(Locale.ROOT));
                 }
             }
         } catch (IOException exception) {
@@ -56,6 +63,17 @@ public final class ToastTpaConfig {
 
     public static String getSelectedFriend() {
         return selectedFriend;
+    }
+
+    public static boolean isFavorite(String name) {
+        return name != null && FAVORITES.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    public static void toggleFavorite(String name) {
+        if (!containsIgnoreCase(name)) return;
+        String key = name.toLowerCase(Locale.ROOT);
+        if (!FAVORITES.add(key)) FAVORITES.remove(key);
+        save();
     }
 
     public static boolean addFriend(String name) {
@@ -79,6 +97,7 @@ public final class ToastTpaConfig {
 
     public static void removeFriend(String name) {
         FRIENDS.removeIf(friend -> friend.equalsIgnoreCase(name));
+        if (name != null) FAVORITES.remove(name.toLowerCase(Locale.ROOT));
         if (selectedFriend.equalsIgnoreCase(name)) {
             selectedFriend = FRIENDS.isEmpty() ? "" : FRIENDS.getFirst();
         }
@@ -106,6 +125,7 @@ public final class ToastTpaConfig {
         List<String> lines = new ArrayList<>();
         lines.add("selected=" + selectedFriend);
         for (String friend : FRIENDS) lines.add("friend=" + friend);
+        for (String favorite : FAVORITES) lines.add("favorite=" + favorite);
 
         try {
             Files.createDirectories(CONFIG_FILE.getParent());

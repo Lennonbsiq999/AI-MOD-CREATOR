@@ -3,7 +3,7 @@
   "id": "toasttpa",
   "version": "${version}",
   "name": "ToastTPA",
-  "description": "A lightweight friend list with configurable quick-TPA controls for Minecraft servers that support /tpa.",
+  "description": "A customizable, themeable friend list with quick-TPA controls for Minecraft servers that support /tpa.",
   "authors": ["Toastomat"],
   "license": "MIT",
   "environment": "client",

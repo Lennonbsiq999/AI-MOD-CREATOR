@@ -1,4 +1,4 @@
-name: ToastTPA 1.21.11 build
+name: ToastTPA 1.21.11 v1.2.0 build
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
       - name: Upload only the mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ToastTPA-1.21.11-v1.1.0
-          path: toasttpa/build/libs/toasttpa-1.1.0.jar
+          name: ToastTPA-1.21.11-v1.2.0
+          path: toasttpa/build/libs/toasttpa-1.2.0.jar
           if-no-files-found: error
           retention-days: 7
