@@ -13,7 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-public final class ToastTpaScreen extends Screen {
+public final class ToastTpaScreen extends ToastTpaScreenBase {
     private static final int MUTED = 0xFF95A3B5;
     private TextFieldWidget playerNameField;
     private TextFieldWidget searchField;
@@ -25,17 +25,20 @@ public final class ToastTpaScreen extends Screen {
 
     public ToastTpaScreen() { super(Text.literal("ToastTPA")); }
 
+    void restartEntrance() { openedAt = System.currentTimeMillis(); }
+
     @Override
     protected void init() {
+        prepareLayout();
         if (openedAt == 0L) openedAt = System.currentTimeMillis();
         float preferred = ToastTpaTheme.getScale() / 100.0f;
         uiScale = Math.max(0.58f, Math.min(preferred,
-                Math.min((width - 16) / 560.0f, (height - 16) / 360.0f)));
-        panelWidth = Math.max(1, Math.min(width - 16, Math.round(560 * uiScale)));
-        panelHeight = Math.max(1, Math.min(height - 16, Math.round(360 * uiScale)));
+                Math.min((layoutWidth - 16) / 560.0f, (layoutHeight - 16) / 360.0f)));
+        panelWidth = Math.max(1, Math.min(layoutWidth - 16, Math.round(560 * uiScale)));
+        panelHeight = Math.max(1, Math.min(layoutHeight - 16, Math.round(360 * uiScale)));
         uiScale = Math.min(panelWidth / 560.0f, panelHeight / 360.0f);
-        panelX = (width - panelWidth) / 2;
-        panelY = (height - panelHeight) / 2;
+        panelX = (layoutWidth - panelWidth) / 2;
+        panelY = (layoutHeight - panelHeight) / 2;
 
         int pad = s(18);
         int smallGap = s(6);
@@ -72,8 +75,8 @@ public final class ToastTpaScreen extends Screen {
 
         listTop = s(157);
         footerY = panelHeight - s(43);
-        rowHeight = Math.max(17, s(22));
-        rowGap = Math.max(2, s(4));
+        rowHeight = Math.max(17, s(ToastTpaTheme.isCompact() ? 18 : 22));
+        rowGap = Math.max(2, s(ToastTpaTheme.isCompact() ? 2 : 4));
         visibleRows = Math.max(1, Math.min(8, (footerY - listTop - s(8)) / (rowHeight + rowGap)));
         page = Math.max(0, Math.min(page, maxPage()));
         rebuildFriendRows();
@@ -189,14 +192,12 @@ public final class ToastTpaScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    protected void renderContents(DrawContext context, int mouseX, int mouseY, float delta) {
         long now = System.currentTimeMillis();
         int accent = ToastTpaTheme.getAnimatedAccent(now);
         int accentEnd = ToastTpaTheme.getGradientEnd(now);
         int x = panelX, y = panelY, right = x + panelWidth, bottom = y + panelHeight;
-        float entrance = Math.min(1.0f, Math.max(0.0f, (now - openedAt) / 180.0f));
-        int veil = (int) (0x88000000L * entrance) & 0xFF000000;
-        context.fill(0, 0, width, height, veil);
+        ToastTpaMotion.begin(context, openedAt, now, uiScale, layoutWidth, layoutHeight);
         ToastTpaTheme.drawRounded(context, x + s(3), y + s(4), panelWidth, panelHeight, s(14), 0x55000000);
         ToastTpaTheme.drawRounded(context, x - 1, y - 1, panelWidth + 2, panelHeight + 2, s(14), 0x55465365);
         ToastTpaTheme.drawRounded(context, x, y, panelWidth, panelHeight, s(13), ToastTpaTheme.getPanelColor());
@@ -223,7 +224,7 @@ public final class ToastTpaScreen extends Screen {
             drawFriendHead(context, friend, avatarX, avatarY, avatarSize);
         }
 
-        super.render(context, mouseX, mouseY, delta);
+        renderWidgets(context, mouseX, mouseY, delta);
 
         int text = ToastTpaTheme.getTextColor();
         context.drawTextWithShadow(textRenderer, Text.literal("ToastTPA"), x + s(18), y + s(10), accent);
@@ -260,13 +261,15 @@ public final class ToastTpaScreen extends Screen {
                 x + s(88), y + footerY + s(7), ToastTpaTheme.getMutedColor());
         context.drawTextWithShadow(textRenderer, Text.translatable("toasttpa.hotkeys"), x + s(18), bottom - s(13),
                 ToastTpaTheme.getMutedColor());
+        ToastTpaMotion.end(context);
     }
 
     private void drawFriendHead(DrawContext context, String name, int x, int y, int size) {
         MinecraftClient client = MinecraftClient.getInstance();
         PlayerListEntry entry = client.getNetworkHandler() == null ? null : client.getNetworkHandler().getPlayerListEntry(name);
-        if (entry != null) {
-            var texture = entry.getSkinTextures().body().texturePath();
+        var skin = entry != null ? java.util.Optional.of(entry.getSkinTextures()) : ToastTpaHeads.get(name);
+        if (skin.isPresent()) {
+            var texture = skin.get().body().texturePath();
             context.drawTexture(RenderPipelines.GUI_TEXTURED, texture, x, y, 8.0f, 8.0f, size, size, 64, 64);
             context.drawTexture(RenderPipelines.GUI_TEXTURED, texture, x, y, 40.0f, 8.0f, size, size, 64, 64);
         } else {

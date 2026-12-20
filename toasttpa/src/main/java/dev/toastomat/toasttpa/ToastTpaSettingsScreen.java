@@ -8,7 +8,7 @@ import net.minecraft.text.Text;
 
 import java.util.Locale;
 
-public final class ToastTpaSettingsScreen extends Screen {
+public final class ToastTpaSettingsScreen extends ToastTpaScreenBase {
     private final Screen parent;
     private int panelX, panelY, panelWidth, panelHeight;
     private float uiScale = 1.0f;
@@ -25,14 +25,15 @@ public final class ToastTpaSettingsScreen extends Screen {
 
     @Override
     protected void init() {
+        prepareLayout();
         if (openedAt == 0L) openedAt = System.currentTimeMillis();
         uiScale = Math.max(0.56f, Math.min(ToastTpaTheme.getScale() / 100.0f,
-                Math.min((width - 16) / 570.0f, (height - 16) / 414.0f)));
-        panelWidth = Math.max(1, Math.min(width - 16, Math.round(570 * uiScale)));
-        panelHeight = Math.max(1, Math.min(height - 16, Math.round(414 * uiScale)));
-        uiScale = Math.min(panelWidth / 570.0f, panelHeight / 414.0f);
-        panelX = (width - panelWidth) / 2;
-        panelY = (height - panelHeight) / 2;
+                Math.min((layoutWidth - 16) / 570.0f, (layoutHeight - 16) / 460.0f)));
+        panelWidth = Math.max(1, Math.min(layoutWidth - 16, Math.round(570 * uiScale)));
+        panelHeight = Math.max(1, Math.min(layoutHeight - 16, Math.round(460 * uiScale)));
+        uiScale = Math.min(panelWidth / 570.0f, panelHeight / 460.0f);
+        panelX = (layoutWidth - panelWidth) / 2;
+        panelY = (layoutHeight - panelHeight) / 2;
 
         int pad = s(18);
         int columns = panelWidth >= s(510) ? 5 : panelWidth >= s(390) ? 4 : 2;
@@ -90,20 +91,21 @@ public final class ToastTpaSettingsScreen extends Screen {
                     ToastTpaTheme.resetColorsToPreset(); refreshWidgets();
                 }));
 
-        int shareY = panelY + s(316);
+        addDrawableChild(new ToastTpaButton(panelX + pad, optionsY + s(56), optionWidth, Math.max(18, s(23)),
+                Text.translatable("toasttpa.design.heads", toggleLabel(ToastTpaTheme.remoteHeadsEnabled())), () -> {
+                    ToastTpaTheme.toggleRemoteHeads(); refreshWidgets();
+                }));
+        addDrawableChild(new ToastTpaButton(panelX + pad + optionWidth + gap, optionsY + s(56), optionWidth,
+                Math.max(18, s(23)), Text.translatable("toasttpa.design.motion", toggleLabel(ToastTpaTheme.motionEnabled())), () -> {
+                    ToastTpaTheme.toggleMotion(); refreshWidgets();
+                }));
+
+        int shareY = panelY + s(346);
         int shareWidth = (panelWidth - pad * 2 - gap * 3) / 4;
         addDrawableChild(new ToastTpaButton(panelX + pad, shareY, shareWidth, Math.max(18, s(23)),
-                Text.translatable("toasttpa.design.save"), () -> {
-                    ToastTpaTheme.saveCurrentTheme();
-                    ToastTpaClient.notifyPlayer(Text.translatable("toasttpa.design.saved_message"));
-                    refreshWidgets();
-                }));
-        addDrawableChild(new ToastTpaButton(panelX + pad + shareWidth + gap, shareY, shareWidth,
-                Math.max(18, s(23)), Text.translatable("toasttpa.design.load_saved"), () -> {
-                    if (ToastTpaTheme.loadSavedTheme()) refreshWidgets();
-                    else ToastTpaClient.notifyPlayer(Text.translatable("toasttpa.design.no_saved_theme"));
-                }));
-        addDrawableChild(new ToastTpaButton(panelX + pad + (shareWidth + gap) * 2, shareY, shareWidth,
+                Text.translatable("toasttpa.design.profiles"), () ->
+                    MinecraftClient.getInstance().setScreen(new ToastTpaProfilesScreen(this))));
+        addDrawableChild(new ToastTpaButton(panelX + pad + (shareWidth + gap), shareY, shareWidth * 2 + gap,
                 Math.max(18, s(23)), Text.translatable("toasttpa.design.export"), () -> {
                     MinecraftClient.getInstance().keyboard.setClipboard(ToastTpaTheme.exportCode());
                     ToastTpaClient.notifyPlayer(Text.translatable("toasttpa.design.exported"));
@@ -118,7 +120,7 @@ public final class ToastTpaSettingsScreen extends Screen {
                 }));
         addDrawableChild(new ToastTpaButton(panelX + panelWidth - pad - Math.max(s(74), s(104)), footerY,
                 Math.max(s(74), s(104)), Math.max(18, s(21)), Text.translatable("toasttpa.design.back"),
-                () -> MinecraftClient.getInstance().setScreen(parent)));
+                this::returnToParent));
     }
 
     private TextFieldWidget createHexField(int x, int y, int fieldWidth, String value) {
@@ -186,6 +188,17 @@ public final class ToastTpaSettingsScreen extends Screen {
     }
 
     private void refreshWidgets() { clearAndInit(); }
+    void resumeFromProfiles() {
+        openedAt = System.currentTimeMillis();
+        MinecraftClient.getInstance().setScreen(this);
+    }
+    private void returnToParent() {
+        if (parent instanceof ToastTpaScreen screen) screen.restartEntrance();
+        MinecraftClient.getInstance().setScreen(parent);
+    }
+
+    @Override
+    public void close() { returnToParent(); }
     private int s(int value) { return Math.max(1, Math.round(value * uiScale)); }
 
     @Override
@@ -194,13 +207,12 @@ public final class ToastTpaSettingsScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    protected void renderContents(DrawContext context, int mouseX, int mouseY, float delta) {
         long now = System.currentTimeMillis();
         int accent = ToastTpaTheme.getAnimatedAccent(now);
         int endAccent = ToastTpaTheme.getGradientEnd(now);
         int x = panelX, y = panelY, right = x + panelWidth, bottom = y + panelHeight;
-        float entrance = Math.min(1.0f, Math.max(0.0f, (now - openedAt) / 180.0f));
-        context.fill(0, 0, width, height, (int) (0x88000000L * entrance) & 0xFF000000);
+        ToastTpaMotion.begin(context, openedAt, now, uiScale, layoutWidth, layoutHeight);
         ToastTpaTheme.drawRounded(context, x + s(3), y + s(4), panelWidth, panelHeight, s(14), 0x55000000);
         ToastTpaTheme.drawRounded(context, x - 1, y - 1, panelWidth + 2, panelHeight + 2, s(14), 0x55465365);
         ToastTpaTheme.drawRounded(context, x, y, panelWidth, panelHeight, s(13), ToastTpaTheme.getPanelColor());
@@ -216,8 +228,8 @@ public final class ToastTpaSettingsScreen extends Screen {
                 s(9), ToastTpaTheme.getSurfaceColor());
         ToastTpaTheme.drawRounded(context, x + s(13), y + s(140), panelWidth - s(26), s(115), s(9), ToastTpaTheme.getSurfaceColor());
         int optionsY = s(260);
-        ToastTpaTheme.drawRounded(context, x + s(13), y + optionsY, panelWidth - s(26), s(53), s(9), ToastTpaTheme.getSurfaceColor());
-        ToastTpaTheme.drawRounded(context, x + s(13), y + s(313), panelWidth - s(26), s(33), s(9), ToastTpaTheme.getSurfaceColor());
+        ToastTpaTheme.drawRounded(context, x + s(13), y + optionsY, panelWidth - s(26), s(83), s(9), ToastTpaTheme.getSurfaceColor());
+        ToastTpaTheme.drawRounded(context, x + s(13), y + s(343), panelWidth - s(26), s(33), s(9), ToastTpaTheme.getSurfaceColor());
 
         int fieldLabelWidth = s(64);
         int labelX = x + pad;
@@ -241,9 +253,12 @@ public final class ToastTpaSettingsScreen extends Screen {
         Text hint = Text.translatable(invalidHex ? "toasttpa.design.invalid_hex" : "toasttpa.design.hex_hint");
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(hint, previewWidth - s(8)).getString(),
                 previewX + s(4), colorTop + s(92), invalidHex ? 0xFFFF7777 : labelColor);
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(Text.translatable("toasttpa.design.heads_hint"), panelWidth - pad * 2).getString(), x + pad,
+                y + s(382), labelColor);
         context.drawTextWithShadow(textRenderer, Text.translatable("toasttpa.design.share_hint"), x + pad,
-                y + s(350), labelColor);
-        super.render(context, mouseX, mouseY, delta);
+                y + s(397), labelColor);
+        renderWidgets(context, mouseX, mouseY, delta);
+        ToastTpaMotion.end(context);
     }
 
     private void drawPreview(DrawContext context, int x, int y, int width, int height, long now) {

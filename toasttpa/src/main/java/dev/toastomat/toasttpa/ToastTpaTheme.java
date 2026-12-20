@@ -8,8 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 public final class ToastTpaTheme {
     public enum Preset {
@@ -51,6 +55,9 @@ public final class ToastTpaTheme {
     private static boolean rgb;
     private static int scale = 100;
     private static String savedThemeCode = "";
+    private static volatile boolean remoteHeads;
+    private static boolean motion = true;
+    private static final Map<String, String> profiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     private ToastTpaTheme() {}
 
@@ -65,6 +72,9 @@ public final class ToastTpaTheme {
         rgb = false;
         scale = 100;
         savedThemeCode = "";
+        remoteHeads = false;
+        motion = true;
+        profiles.clear();
         if (!Files.exists(FILE)) return;
 
         try {
@@ -85,6 +95,16 @@ public final class ToastTpaTheme {
                         case "rgb" -> rgb = Boolean.parseBoolean(value);
                         case "scale" -> scale = clamp(Integer.parseInt(value), 80, 120);
                         case "saved" -> savedThemeCode = value;
+                        case "remoteHeads" -> remoteHeads = Boolean.parseBoolean(value);
+                        case "motion" -> motion = Boolean.parseBoolean(value);
+                        case "profile" -> {
+                            int split = value.indexOf(':');
+                            if (split > 0 && profiles.size() < 20) {
+                                String name = new String(Base64.getUrlDecoder().decode(value.substring(0, split)), StandardCharsets.UTF_8);
+                                String code = value.substring(split + 1);
+                                if (validProfileName(name) && decodeCode(code, false)) profiles.put(name, code);
+                            }
+                        }
                     }
                 } catch (IllegalArgumentException ignored) {
                     // A damaged line should not prevent the rest of the settings from loading.
@@ -93,10 +113,14 @@ public final class ToastTpaTheme {
         } catch (IOException exception) {
             System.err.println("[ToastTPA] Could not load design settings: " + exception.getMessage());
         }
+        if (profiles.isEmpty() && decodeCode(savedThemeCode, false)) {
+            profiles.put("Saved theme", savedThemeCode);
+            save();
+        }
     }
 
     public static void save() {
-        List<String> lines = List.of(
+        List<String> lines = new ArrayList<>(List.of(
                 "preset=" + preset.name(),
                 "custom=" + colorOrNone(customAccent),
                 "background=" + colorOrNone(customBackground),
@@ -106,8 +130,12 @@ public final class ToastTpaTheme {
                 "gradient=" + gradient,
                 "rgb=" + rgb,
                 "scale=" + scale,
-                "saved=" + savedThemeCode
-        );
+                "saved=" + savedThemeCode,
+                "remoteHeads=" + remoteHeads,
+                "motion=" + motion
+        ));
+        profiles.forEach((name, code) -> lines.add("profile=" +
+                Base64.getUrlEncoder().withoutPadding().encodeToString(name.getBytes(StandardCharsets.UTF_8)) + ":" + code));
         try {
             Files.createDirectories(FILE.getParent());
             Files.write(FILE, lines, StandardCharsets.UTF_8);
@@ -141,6 +169,33 @@ public final class ToastTpaTheme {
     public static String getBackgroundHex() { return hex(getBackgroundRgb()); }
     public static String getTextHex() { return hex(getTextColor()); }
     public static boolean hasSavedTheme() { return !savedThemeCode.isBlank(); }
+    public static boolean remoteHeadsEnabled() { return remoteHeads; }
+    public static boolean motionEnabled() { return motion; }
+    public static void toggleMotion() { motion = !motion; save(); }
+    public static void toggleRemoteHeads() {
+        remoteHeads = !remoteHeads;
+        if (!remoteHeads) ToastTpaHeads.clear();
+        save();
+    }
+
+    public static List<String> profileNames() { return List.copyOf(profiles.keySet()); }
+    public static boolean hasProfile(String name) { return profiles.containsKey(name); }
+    private static boolean validProfileName(String name) {
+        return name != null && name.matches("[\\p{L}\\p{N} _-]{1,24}") && !name.isBlank();
+    }
+    public static boolean saveProfile(String name) {
+        if (!validProfileName(name) || (!profiles.containsKey(name) && profiles.size() >= 20)) return false;
+        profiles.put(name, exportCode());
+        save();
+        return true;
+    }
+    public static boolean loadProfile(String name) {
+        return importCode(profiles.get(name));
+    }
+    public static void deleteProfile(String name) {
+        profiles.remove(name);
+        save();
+    }
 
     private static String hex(int color) { return String.format(Locale.ROOT, "%06X", color & 0xFFFFFF); }
 
@@ -185,6 +240,7 @@ public final class ToastTpaTheme {
 
     public static int getAnimatedAccent(long timeMillis) {
         if (rgb) {
+            if (!motion) timeMillis = 0;
             float hue = (timeMillis % 8000L) / 8000.0f;
             return 0xFF000000 | (java.awt.Color.HSBtoRGB(hue, 0.68f, 1.0f) & 0x00FFFFFF);
         }
@@ -192,6 +248,7 @@ public final class ToastTpaTheme {
     }
 
     public static int getGradientEnd(long timeMillis) {
+        if (!motion) timeMillis = 0;
         int accent = getAnimatedAccent(timeMillis);
         if (!gradient && !rgb) return accent;
         float phase = (float) ((Math.sin(timeMillis / 850.0) + 1.0) / 2.0);
@@ -212,9 +269,9 @@ public final class ToastTpaTheme {
         return (preset == Preset.GLASS ? 0xB8 : 0xE8) << 24 | (blend(getBackgroundRgb(), getTextColor(), 0.08f) & 0x00FFFFFF);
     }
 
-    public static int getRowColor() { return 0x55232C38 | (getBackgroundRgb() & 0x000F0F0F); }
-    public static int getActiveRowColor() { return 0x55353535 | (getAccent() & 0x00FFFFFF); }
-    public static int getHeaderColor() { return 0xB8141E2A; }
+    public static int getRowColor() { return 0x55000000 | (blend(getBackgroundRgb(), getTextColor(), 0.12f) & 0xFFFFFF); }
+    public static int getActiveRowColor() { return 0x88000000 | (blend(getBackgroundRgb(), getAccent(), 0.32f) & 0xFFFFFF); }
+    public static int getHeaderColor() { return 0xB8000000 | (blend(getBackgroundRgb(), getAccent(), 0.09f) & 0xFFFFFF); }
 
     public static int blend(int first, int second, float amount) {
         float t = Math.max(0.0f, Math.min(1.0f, amount));
@@ -237,28 +294,38 @@ public final class ToastTpaTheme {
 
     public static String exportCode() {
         String plain = String.join(";",
-                "v1", "preset=" + preset.name(), "accent=" + colorOrNone(customAccent),
+                "v2", "preset=" + preset.name(), "accent=" + colorOrNone(customAccent),
                 "background=" + colorOrNone(customBackground), "text=" + colorOrNone(customText),
                 "opacity=" + opacity, "compact=" + compact, "gradient=" + gradient,
-                "rgb=" + rgb, "scale=" + scale);
+                "rgb=" + rgb, "scale=" + scale, "motion=" + motion);
         return "ToastTPA:" + Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
     }
 
     public static boolean importCode(String code) {
+        return decodeCode(code, true);
+    }
+
+    private static boolean decodeCode(String code, boolean apply) {
         if (code == null || !code.startsWith("ToastTPA:") || code.length() > 1024) return false;
         try {
             String plain = new String(Base64.getUrlDecoder().decode(code.substring("ToastTPA:".length())), StandardCharsets.UTF_8);
             String[] parts = plain.split(";");
-            if (parts.length != 10 || !parts[0].equals("v1")) return false;
+            boolean version1 = parts.length == 10 && parts[0].equals("v1");
+            boolean version2 = parts.length == 11 && parts[0].equals("v2");
+            if (!version1 && !version2) return false;
             Preset newPreset = preset;
             Integer accent = null, background = null, text = null;
             int newOpacity = 1, newScale = 100;
-            boolean newCompact = false, newGradient = true, newRgb = false;
+            boolean newCompact = false, newGradient = true, newRgb = false, newMotion = true;
+            HashSet<String> seen = new HashSet<>();
             for (int i = 1; i < parts.length; i++) {
                 int separator = parts[i].indexOf('=');
                 if (separator < 0) return false;
                 String key = parts[i].substring(0, separator);
                 String value = parts[i].substring(separator + 1);
+                if (!seen.add(key)) return false;
+                if ((key.equals("compact") || key.equals("gradient") || key.equals("rgb") || key.equals("motion"))
+                        && !value.equals("true") && !value.equals("false")) return false;
                 switch (key) {
                     case "preset" -> newPreset = Preset.valueOf(value);
                     case "accent" -> accent = parseColorOrNone(value);
@@ -269,9 +336,11 @@ public final class ToastTpaTheme {
                     case "gradient" -> newGradient = Boolean.parseBoolean(value);
                     case "rgb" -> newRgb = Boolean.parseBoolean(value);
                     case "scale" -> newScale = clamp(Integer.parseInt(value), 80, 120);
+                    case "motion" -> newMotion = Boolean.parseBoolean(value);
                     default -> { return false; }
                 }
             }
+            if (!apply) return true;
             preset = newPreset;
             customAccent = accent;
             customBackground = background;
@@ -280,6 +349,7 @@ public final class ToastTpaTheme {
             compact = newCompact;
             gradient = newGradient;
             rgb = newRgb;
+            motion = newMotion;
             scale = newScale;
             save();
             return true;
@@ -307,6 +377,9 @@ public final class ToastTpaTheme {
         gradient = true;
         rgb = false;
         scale = 100;
+        remoteHeads = false;
+        motion = true;
+        ToastTpaHeads.clear();
         save();
     }
 }
